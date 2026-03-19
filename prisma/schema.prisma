@@ -1,0 +1,702 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserStatus {
+  PENDING_EMAIL_VERIFICATION
+  ACTIVE
+  SUSPENDED
+}
+
+enum OrganizationType {
+  BUYER
+  SUPPLIER
+  DISTRIBUTOR
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum VerificationTier {
+  UNVERIFIED
+  BASIC
+  VERIFIED
+  TRUSTED
+}
+
+enum VerificationCaseType {
+  GST
+  IEC
+  DOCUMENT_REVIEW
+  AUDIT_REVIEW
+}
+
+enum VerificationCaseStatus {
+  NOT_STARTED
+  PENDING
+  PASSED
+  FAILED
+  MANUAL_REVIEW
+}
+
+enum ListingStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  PAUSED
+  ARCHIVED
+}
+
+enum AvailabilityStatus {
+  IN_STOCK
+  MADE_TO_ORDER
+  SEASONAL
+  TEMPORARILY_UNAVAILABLE
+}
+
+enum RfqStatus {
+  DRAFT
+  SUBMITTED
+  QUOTED
+  NEGOTIATING
+  CLOSED
+  WON
+  LOST
+  EXPIRED
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  DECLINED
+  ACCEPTED
+  EXPIRED
+}
+
+enum QueryType {
+  HS_CODE
+  CHEMICAL_NAME
+  PRODUCT_NAME
+  TRADE_TERM
+}
+
+enum AssetType {
+  IMAGE
+  VIDEO
+  PDF
+  DOCUMENT
+}
+
+enum CurrencyCode {
+  USD
+  INR
+  EUR
+  GBP
+  AED
+}
+
+enum UnitOfMeasure {
+  KG
+  MT
+  UNIT
+  LITER
+  PACK
+}
+
+enum Incoterm {
+  EXW
+  FOB
+  CIF
+  DDP
+  DAP
+  FCA
+}
+
+enum ContentStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+}
+
+enum ShortlistItemType {
+  PRODUCT
+  SUPPLIER
+}
+
+model User {
+  id                  String                 @id @default(cuid())
+  email               String                 @unique
+  passwordHash        String?
+  oauthProvider       String?
+  oauthProviderUserId String?
+  fullName            String
+  status              UserStatus             @default(PENDING_EMAIL_VERIFICATION)
+  preferredLanguage   String?
+  countryCode         String?
+  lastLoginAt         DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  accounts            Account[]
+  sessions            Session[]
+  organizationRoles   UserOrganizationRole[]
+  auditLogs           AdminAuditLog[]
+  reviewedCases       VerificationCase[]     @relation("VerificationReviewedBy")
+  messages            Message[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refreshToken      String?
+  accessToken       String?
+  expiresAt         Int?
+  tokenType         String?
+  scope             String?
+  idToken           String?
+  sessionState      String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Organization {
+  id                 String                 @id @default(cuid())
+  type               OrganizationType
+  legalName          String
+  displayName        String
+  countryCode        String
+  city               String?
+  stateRegion        String?
+  websiteUrl         String?
+  contactEmail       String?
+  contactPhone       String?
+  publicBio          String?
+  logoAssetUrl       String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  userRoles          UserOrganizationRole[]
+  buyerProfile       BuyerProfile?
+  supplierProfile    SupplierProfile?
+  productListings    ProductListing[]
+  sentRfqs           Rfq[]                  @relation("BuyerOrganizationRfqs")
+  quotes             Quote[]
+  messageThreadsAsBuyer    MessageThread[]  @relation("BuyerMessageThreads")
+  messageThreadsAsSupplier MessageThread[]  @relation("SupplierMessageThreads")
+  verificationCases  VerificationCase[]
+  supplierMatches    SupplierMatch[]
+}
+
+model UserOrganizationRole {
+  id             String           @id @default(cuid())
+  userId         String
+  organizationId String
+  role           OrganizationRole
+  isPrimary      Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+}
+
+model BuyerProfile {
+  id                             String       @id @default(cuid())
+  organizationId                 String       @unique
+  categoriesOfInterest           String[]
+  typicalOrderValueRange         String?
+  sourcingFrequency              String?
+  currentSourcingCountries       String[]
+  erpSystem                      String?
+  preferredCommunicationLanguage String?
+  createdAt                      DateTime     @default(now())
+  updatedAt                      DateTime     @updatedAt
+  organization                   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  productPediaQueries            ProductPediaQuery[]
+  shortlistItems                 ShortlistItem[]
+  savedProductPediaBriefs        SavedProductPediaBrief[]
+  savedShortlistListings         SavedShortlistListing[]
+}
+
+model SupplierProfile {
+  id                       String                 @id @default(cuid())
+  organizationId           String                 @unique
+  verificationTier         VerificationTier       @default(UNVERIFIED)
+  profileCompletenessScore Int                    @default(0)
+  responseRate             Float                  @default(0)
+  averageResponseHours     Float?
+  trustScore               Float                  @default(0)
+  isSearchable             Boolean                @default(false)
+  isApproved               Boolean                @default(false)
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
+  organization             Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  businessDetail           SupplierBusinessDetail?
+  capabilities             SupplierCapability[]
+  certifications           SupplierCertification[]
+  documents                SupplierDocument[]
+}
+
+model SupplierBusinessDetail {
+  id                    String          @id @default(cuid())
+  supplierProfileId     String          @unique
+  yearEstablished       Int?
+  employeeRange         String?
+  turnoverRangeInr      String?
+  exportExperience      Boolean         @default(false)
+  exportExperienceYears Int?
+  gstNumber             String?
+  gstStatus             VerificationCaseStatus @default(NOT_STARTED)
+  iecNumber             String?
+  iecStatus             VerificationCaseStatus @default(NOT_STARTED)
+  msmeNumber            String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  supplierProfile       SupplierProfile @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+}
+
+model SupplierCapability {
+  id                     String          @id @default(cuid())
+  supplierProfileId      String
+  primaryCategories      String[]
+  hsCodes                String[]
+  plantLocationSummary   String?
+  maxProductionCapacity  Float?
+  maxProductionUnit      UnitOfMeasure?
+  normalProductionCapacity Float?
+  normalProductionUnit   UnitOfMeasure?
+  minimumOrderQuantity   Float?
+  moqUnit                UnitOfMeasure?
+  standardLeadTimeDays   Int?
+  incotermsOffered       Incoterm[]
+  paymentTermsAccepted   String[]
+  exportMarkets          String[]
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  supplierProfile        SupplierProfile @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+}
+
+model SupplierCertification {
+  id                 String                 @id @default(cuid())
+  supplierProfileId  String
+  certificationType  String
+  issuingAuthority   String?
+  documentAssetUrl   String?
+  issueDate          DateTime?
+  expiryDate         DateTime?
+  verificationStatus VerificationCaseStatus @default(NOT_STARTED)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  supplierProfile    SupplierProfile        @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+}
+
+model SupplierDocument {
+  id                String          @id @default(cuid())
+  supplierProfileId String
+  title             String
+  assetUrl          String
+  assetType         AssetType
+  expiresAt         DateTime?
+  createdAt         DateTime        @default(now())
+  supplierProfile   SupplierProfile @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+}
+
+model ProductCategory {
+  id         String            @id @default(cuid())
+  name       String
+  slug       String            @unique
+  parentId   String?
+  sortOrder  Int               @default(0)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+  parent     ProductCategory?  @relation("ProductCategoryTree", fields: [parentId], references: [id])
+  children   ProductCategory[] @relation("ProductCategoryTree")
+  listings   ProductListing[]
+}
+
+model HsCode {
+  id                String            @id @default(cuid())
+  code              String            @unique
+  description       String
+  chapter           String?
+  isActive          Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  listings          ProductListing[]
+  productPediaQueries ProductPediaQuery[]
+}
+
+model ProductListing {
+  id                  String             @id @default(cuid())
+  organizationId      String
+  primaryCategoryId   String
+  primaryHsCodeId     String?
+  title               String
+  description         String
+  priceMin            Decimal?           @db.Decimal(12, 2)
+  priceMax            Decimal?           @db.Decimal(12, 2)
+  priceCurrency       CurrencyCode?
+  priceUnit           UnitOfMeasure?
+  moq                 Decimal?           @db.Decimal(12, 2)
+  moqUnit             UnitOfMeasure?
+  leadTimeDays        Int?
+  incoterms           Incoterm[]
+  paymentTerms        String[]
+  availabilityStatus  AvailabilityStatus @default(MADE_TO_ORDER)
+  monthlyCapacity     Decimal?           @db.Decimal(12, 2)
+  monthlyCapacityUnit UnitOfMeasure?
+  portsOfShipment     String[]
+  exportMarkets       String[]
+  status              ListingStatus      @default(DRAFT)
+  publishedAt         DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  primaryCategory     ProductCategory    @relation(fields: [primaryCategoryId], references: [id])
+  primaryHsCode       HsCode?            @relation(fields: [primaryHsCodeId], references: [id])
+  assets              ProductListingAsset[]
+  specs               ProductSpec[]
+  rfqs                Rfq[]
+  shortlistItems      ShortlistItem[]
+}
+
+model ProductListingAsset {
+  id               String         @id @default(cuid())
+  productListingId String
+  assetType        AssetType
+  assetUrl         String
+  sortOrder        Int            @default(0)
+  altText          String?
+  createdAt        DateTime       @default(now())
+  productListing   ProductListing @relation(fields: [productListingId], references: [id], onDelete: Cascade)
+}
+
+model ProductSpec {
+  id               String         @id @default(cuid())
+  productListingId String
+  key              String
+  value            String
+  sortOrder        Int            @default(0)
+  productListing   ProductListing @relation(fields: [productListingId], references: [id], onDelete: Cascade)
+}
+
+model Rfq {
+  id                        String       @id @default(cuid())
+  buyerOrganizationId       String
+  productListingId          String?
+  productNameSnapshot       String
+  quantity                  Decimal?     @db.Decimal(12, 2)
+  quantityUnit              UnitOfMeasure?
+  targetPrice               Decimal?     @db.Decimal(12, 2)
+  targetPriceCurrency       CurrencyCode?
+  deliveryDate              DateTime?
+  destinationPort           String?
+  incotermsPreference       Incoterm?
+  certificationRequirements String[]
+  notes                     String?
+  status                    RfqStatus    @default(DRAFT)
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  buyerOrganization         Organization @relation("BuyerOrganizationRfqs", fields: [buyerOrganizationId], references: [id], onDelete: Cascade)
+  productListing            ProductListing? @relation(fields: [productListingId], references: [id])
+  attachments               RfqAttachment[]
+  quotes                    Quote[]
+  messageThreads            MessageThread[]
+}
+
+model RfqAttachment {
+  id        String   @id @default(cuid())
+  rfqId     String
+  title     String
+  assetUrl  String
+  createdAt DateTime @default(now())
+  rfq       Rfq      @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+}
+
+model Quote {
+  id                   String       @id @default(cuid())
+  rfqId                String
+  supplierOrganizationId String
+  status               QuoteStatus  @default(DRAFT)
+  notes                String?
+  validUntil           DateTime?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  rfq                  Rfq          @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  supplierOrganization Organization @relation(fields: [supplierOrganizationId], references: [id], onDelete: Cascade)
+  lineItems            QuoteLineItem[]
+}
+
+model QuoteLineItem {
+  id                   String       @id @default(cuid())
+  quoteId              String
+  price                Decimal?     @db.Decimal(12, 2)
+  currency             CurrencyCode?
+  priceUnit            UnitOfMeasure?
+  minimumOrderQuantity Decimal?     @db.Decimal(12, 2)
+  moqUnit              UnitOfMeasure?
+  leadTimeDays         Int?
+  incoterms            Incoterm?
+  paymentTerms         String?
+  createdAt            DateTime     @default(now())
+  quote                Quote        @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+}
+
+model ShortlistItem {
+  id                    String            @id @default(cuid())
+  buyerProfileId        String
+  itemType              ShortlistItemType
+  productListingId      String?
+  supplierOrganizationId String?
+  createdAt             DateTime          @default(now())
+  buyerProfile          BuyerProfile      @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  productListing        ProductListing?   @relation(fields: [productListingId], references: [id])
+}
+
+model ProductPediaQuery {
+  id                 String       @id @default(cuid())
+  buyerProfileId     String?
+  rawQuery           String
+  normalizedQuery    String
+  parsedQueryType    QueryType
+  resolvedHsCodeId   String?
+  cacheKey           String       @unique
+  status             String
+  createdAt          DateTime     @default(now())
+  buyerProfile       BuyerProfile? @relation(fields: [buyerProfileId], references: [id], onDelete: SetNull)
+  resolvedHsCode     HsCode?      @relation(fields: [resolvedHsCodeId], references: [id])
+  reports            ProductPediaReport[]
+}
+
+model ProductPediaReport {
+  id                  String                    @id @default(cuid())
+  productPediaQueryId String
+  reportVersion       Int                       @default(1)
+  confidenceLabel     String?
+  confidenceScore     Float?
+  summary             String?
+  marketSizeUsd       Decimal?                  @db.Decimal(16, 2)
+  topExporterCountries Json?
+  topImporterCountries Json?
+  indiaContext        Json?
+  generatedAt         DateTime                  @default(now())
+  freshUntil          DateTime?
+  productPediaQuery   ProductPediaQuery         @relation(fields: [productPediaQueryId], references: [id], onDelete: Cascade)
+  sections            ProductPediaReportSection[]
+  supplierMatches     SupplierMatch[]
+}
+
+model ProductPediaReportSection {
+  id                   String             @id @default(cuid())
+  productPediaReportId String
+  sectionKey           String
+  sectionPayload       Json
+  sourceLabel          String?
+  sourceTimestamp      DateTime?
+  createdAt            DateTime           @default(now())
+  productPediaReport   ProductPediaReport @relation(fields: [productPediaReportId], references: [id], onDelete: Cascade)
+}
+
+model SupplierMatch {
+  id                   String             @id @default(cuid())
+  productPediaReportId String
+  supplierOrganizationId String
+  matchScore           Float
+  matchReasonSummary   String?
+  createdAt            DateTime           @default(now())
+  productPediaReport   ProductPediaReport @relation(fields: [productPediaReportId], references: [id], onDelete: Cascade)
+  supplierOrganization Organization       @relation(fields: [supplierOrganizationId], references: [id], onDelete: Cascade)
+}
+
+model IntelligenceRefreshRun {
+  id                 String              @id @default(cuid())
+  triggerType        String
+  sourceLabel        String
+  status             String              @default("COMPLETED")
+  notes              String?
+  fileNames          String[]
+  trackedHsCodes     String[]
+  tradeSnapshotCount Int                 @default(0)
+  tariffSnapshotCount Int                @default(0)
+  uniqueHsCodeCount  Int                 @default(0)
+  createdAt          DateTime            @default(now())
+  tradeSnapshots     TradeDataSnapshot[]
+  tariffSnapshots    TariffSnapshot[]
+}
+
+model TradeDataSnapshot {
+  id            String   @id @default(cuid())
+  refreshRunId  String?
+  hsCode        String
+  sourceLabel   String
+  snapshotMonth DateTime
+  payload       Json
+  createdAt     DateTime @default(now())
+  refreshRun    IntelligenceRefreshRun? @relation(fields: [refreshRunId], references: [id], onDelete: SetNull)
+
+  @@unique([hsCode, sourceLabel, snapshotMonth])
+}
+
+model TariffSnapshot {
+  id            String   @id @default(cuid())
+  refreshRunId  String?
+  hsCode        String
+  destination   String
+  sourceLabel   String
+  effectiveDate DateTime
+  payload       Json
+  createdAt     DateTime @default(now())
+  refreshRun    IntelligenceRefreshRun? @relation(fields: [refreshRunId], references: [id], onDelete: SetNull)
+
+  @@unique([hsCode, destination, sourceLabel, effectiveDate])
+}
+
+model SavedProductPediaBrief {
+  id                     String       @id @default(cuid())
+  buyerProfileId         String
+  querySnapshot          String
+  normalizedQuerySnapshot String
+  productNameSnapshot    String
+  hsCodeSnapshot         String?
+  intelligenceMode       String
+  confidenceLabel        String?
+  summarySnapshot        String?
+  supplierMatchCount     Int          @default(0)
+  generatedAtSnapshot    DateTime?
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  buyerProfile           BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([buyerProfileId, normalizedQuerySnapshot])
+}
+
+model SavedShortlistListing {
+  id                        String       @id @default(cuid())
+  buyerProfileId            String
+  listingIdSnapshot         String
+  titleSnapshot             String
+  supplierNameSnapshot      String
+  hsCodeSnapshot            String?
+  verificationTierSnapshot  String?
+  priceLabelSnapshot        String?
+  leadTimeLabelSnapshot     String?
+  marketplaceHrefSnapshot   String
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  buyerProfile              BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([buyerProfileId, listingIdSnapshot])
+}
+
+model VerificationCase {
+  id               String                 @id @default(cuid())
+  organizationId   String
+  caseType         VerificationCaseType
+  status           VerificationCaseStatus @default(PENDING)
+  submittedAt      DateTime?
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  reviewNotes      String?
+  evidencePayload  Json?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  organization     Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reviewedBy       User?                  @relation("VerificationReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+}
+
+model MessageThread {
+  id                   String       @id @default(cuid())
+  rfqId                String?
+  buyerOrganizationId  String
+  supplierOrganizationId String
+  subject              String?
+  translationEnabled   Boolean      @default(true)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  rfq                  Rfq?         @relation(fields: [rfqId], references: [id], onDelete: SetNull)
+  buyerOrganization    Organization @relation("BuyerMessageThreads", fields: [buyerOrganizationId], references: [id], onDelete: Cascade)
+  supplierOrganization Organization @relation("SupplierMessageThreads", fields: [supplierOrganizationId], references: [id], onDelete: Cascade)
+  messages             Message[]
+}
+
+model Message {
+  id                 String        @id @default(cuid())
+  threadId           String
+  senderUserId       String
+  originalBody       String
+  translatedBody     String?
+  originalLanguage   String?
+  translatedLanguage String?
+  deliveredAt        DateTime?
+  readAt             DateTime?
+  createdAt          DateTime      @default(now())
+  thread             MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender             User          @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+}
+
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  actorUserId String
+  actionType String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  actor      User     @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+}
+
+model ContentCategory {
+  id        String        @id @default(cuid())
+  name      String
+  slug      String        @unique
+  posts     ContentPost[]
+}
+
+model ContentPost {
+  id               String        @id @default(cuid())
+  title            String
+  slug             String        @unique
+  excerpt          String?
+  body             String
+  status           ContentStatus @default(DRAFT)
+  categoryId       String?
+  publishedAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  category         ContentCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+}
